@@ -1,0 +1,10 @@
+.DS_Store
+.nextflow/
+.nextflow.log*
+work/
+nf-results/
+TEST/
+TEST2/
+hilic-mzml/
+rp-mzml/
+containers/*.sif
