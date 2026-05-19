@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="${script_dir}"
+launcher="${repo_root}/run_workflow.sh"
+
+output="${OUTPUT:-${repo_root}/nf-results/smoke-test}"
+input="${INPUT:-test-files}"
+polarity="${POLARITY:-pos}"
+max_files="${MAX_FILES:-2}"
+resume_flag="${RESUME_FLAG:-}"
+profile="${PROFILE:-auto}"
+container_image="${CONTAINER_IMAGE:-}"
+apptainer_image="${APPTAINER_IMAGE:-}"
+
+if [[ ! -x "${launcher}" ]]; then
+  echo "run_workflow.sh is required but was not found or is not executable: ${launcher}" >&2
+  exit 1
+fi
+
+mkdir -p "${output}"
+
+cd "${repo_root}"
+
+echo "Running smoke test with:"
+echo "  input=${input}"
+echo "  polarity=${polarity}"
+echo "  max_files=${max_files}"
+echo "  output=${output}"
+echo "  profile=${profile}"
+
+launcher_args=(
+  --profile "${profile}"
+)
+
+if [[ -n "${container_image}" ]]; then
+  launcher_args+=(--container-image "${container_image}")
+fi
+
+if [[ -n "${apptainer_image}" ]]; then
+  launcher_args+=(--apptainer-image "${apptainer_image}")
+fi
+
+nextflow_args=(
+  -output-dir "${output}"
+  --input "${input}"
+  --polarity "${polarity}"
+  --max_files "${max_files}"
+)
+
+if [[ -n "${resume_flag}" ]]; then
+  nextflow_args=("${resume_flag}" "${nextflow_args[@]}")
+fi
+
+exec "${launcher}" "${launcher_args[@]}" "${nextflow_args[@]}"
