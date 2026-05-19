@@ -1,0 +1,454 @@
+#!/usr/bin/env Rscript
+
+usage <- function() {
+  cat(
+    paste(
+      "Usage:",
+      "  Rscript scripts/write_xcms_processing_script.R --best=path/to/best_parameters.csv",
+      "                                                [--output=process_xcms.R]",
+      "                                                [--row=1]",
+      "",
+      "Reads a best_parameters.csv file produced by optimise_xcms_params.R and",
+      "writes a standalone XCMS processing script with those parameters embedded.",
+      sep = "\n"
+    )
+  )
+}
+
+parse_args <- function(args) {
+  opts <- list(
+    best = NULL,
+    output = "process_xcms.R",
+    row = 1L
+  )
+
+  for (arg in args) {
+    if (identical(arg, "--help") || identical(arg, "-h")) {
+      usage()
+      quit(save = "no", status = 0L)
+    } else if (startsWith(arg, "--best=")) {
+      opts$best <- sub("^--best=", "", arg)
+    } else if (startsWith(arg, "--output=")) {
+      opts$output <- sub("^--output=", "", arg)
+    } else if (startsWith(arg, "--row=")) {
+      opts$row <- as.integer(sub("^--row=", "", arg))
+    } else {
+      stop("Unknown argument: ", arg, call. = FALSE)
+    }
+  }
+
+  if (is.null(opts$best) || !nzchar(opts$best)) {
+    stop("--best is required", call. = FALSE)
+  }
+  if (is.na(opts$row) || opts$row < 1L) {
+    stop("--row must be a positive integer", call. = FALSE)
+  }
+
+  opts
+}
+
+load_best_parameters <- function(path, row_index) {
+  params <- utils::read.csv(path, stringsAsFactors = FALSE, check.names = FALSE)
+  if (!nrow(params)) {
+    stop("No rows found in ", path, call. = FALSE)
+  }
+  if (row_index > nrow(params)) {
+    stop("--row=", row_index, " is out of range for ", path, call. = FALSE)
+  }
+  params[row_index, , drop = FALSE]
+}
+
+require_columns <- function(params, cols, path) {
+  missing_cols <- setdiff(cols, colnames(params))
+  if (length(missing_cols)) {
+    stop(
+      "Missing required columns in ", path, ": ",
+      paste(missing_cols, collapse = ", "),
+      call. = FALSE
+    )
+  }
+}
+
+quote_string <- function(x) {
+  dQuote(as.character(x), q = FALSE)
+}
+
+build_script_text <- function(params, source_csv) {
+  polarity <- as.character(params$polarity[[1L]])
+  peak_ppm <- as.numeric(params$peak_ppm[[1L]])
+  peakwidth_min <- as.numeric(params$peakwidth_min[[1L]])
+  peakwidth_max <- as.numeric(params$peakwidth_max[[1L]])
+  peak_snthresh <- as.numeric(params$peak_snthresh[[1L]])
+  obiwarp_binSize <- as.numeric(params$obiwarp_binSize[[1L]])
+  obiwarp_response <- as.numeric(params$obiwarp_response[[1L]])
+  obiwarp_gapInit <- as.numeric(params$obiwarp_gapInit[[1L]])
+  obiwarp_gapExtend <- as.numeric(params$obiwarp_gapExtend[[1L]])
+  grouping_bw <- as.numeric(params$grouping_bw[[1L]])
+  grouping_minFraction <- as.numeric(params$grouping_minFraction[[1L]])
+  grouping_binSize <- as.numeric(params$grouping_binSize[[1L]])
+
+  lines <- c(
+    "#!/usr/bin/env Rscript",
+    "",
+    sprintf("# Generated from %s", normalizePath(source_csv, winslash = "/", mustWork = FALSE)),
+    "",
+    "suppressPackageStartupMessages({",
+    "  library(MSnbase)",
+    "  library(xcms)",
+    "  library(BiocParallel)",
+    "})",
+    "",
+    sprintf("TARGET_POLARITY <- %s", quote_string(polarity)),
+    sprintf("PEAK_PPM <- %s", format(peak_ppm, scientific = FALSE, trim = TRUE)),
+    sprintf("PEAKWIDTH <- c(%s, %s)", format(peakwidth_min, scientific = FALSE, trim = TRUE), format(peakwidth_max, scientific = FALSE, trim = TRUE)),
+    sprintf("PEAK_SNTHRESH <- %s", format(peak_snthresh, scientific = FALSE, trim = TRUE)),
+    sprintf("OBIWARP_BINSIZE <- %s", format(obiwarp_binSize, scientific = FALSE, trim = TRUE)),
+    sprintf("OBIWARP_RESPONSE <- %s", format(obiwarp_response, scientific = FALSE, trim = TRUE)),
+    sprintf("OBIWARP_GAPINIT <- %s", format(obiwarp_gapInit, scientific = FALSE, trim = TRUE)),
+    sprintf("OBIWARP_GAPEXTEND <- %s", format(obiwarp_gapExtend, scientific = FALSE, trim = TRUE)),
+    sprintf("GROUPING_BW <- %s", format(grouping_bw, scientific = FALSE, trim = TRUE)),
+    sprintf("GROUPING_MINFRACTION <- %s", format(grouping_minFraction, scientific = FALSE, trim = TRUE)),
+    sprintf("GROUPING_BINSIZE <- %s", format(grouping_binSize, scientific = FALSE, trim = TRUE)),
+    "",
+    "usage <- function() {",
+    "  cat(",
+    "    paste(",
+    "      \"Usage:\",",
+    "      \"  Rscript process_xcms.R [--outdir=xcms-processed] [--max-files=0] [--sample-info=sample_info.csv] input_dir\",",
+    "      \"\",",
+    "      \"Processes mzML or mzML.gz files using embedded XCMS parameters.\",",
+    "      \"If --sample-info is supplied, the CSV must contain a sample identifier column\",",
+    "      \"(for example sample, sample_name, sample_id, file, file_name, or filename)\",",
+    "      \"and a grouping column (for example sample_group, group, class, or sample_class).\",",
+    "      sep = \"\\n\"",
+    "    )",
+    "  )",
+    "}",
+    "",
+    "parse_args <- function(args) {",
+    "  opts <- list(",
+    "    outdir = \"xcms-processed\",",
+    "    max_files = 0L,",
+    "    sample_info = NULL,",
+    "    input_dir = NULL",
+    "  )",
+    "",
+    "  for (arg in args) {",
+    "    if (identical(arg, \"--help\") || identical(arg, \"-h\")) {",
+    "      usage()",
+    "      quit(save = \"no\", status = 0L)",
+    "    } else if (startsWith(arg, \"--outdir=\")) {",
+    "      opts$outdir <- sub(\"^--outdir=\", \"\", arg)",
+    "    } else if (startsWith(arg, \"--max-files=\")) {",
+    "      opts$max_files <- as.integer(sub(\"^--max-files=\", \"\", arg))",
+    "    } else if (startsWith(arg, \"--sample-info=\")) {",
+    "      opts$sample_info <- sub(\"^--sample-info=\", \"\", arg)",
+    "    } else if (startsWith(arg, \"--\")) {",
+    "      stop(\"Unknown option: \", arg, call. = FALSE)",
+    "    } else {",
+    "      opts$input_dir <- arg",
+    "    }",
+    "  }",
+    "",
+    "  if (is.null(opts$input_dir) || !nzchar(opts$input_dir)) {",
+    "    stop(\"input_dir is required\", call. = FALSE)",
+    "  }",
+    "  if (is.na(opts$max_files) || opts$max_files < 0L) {",
+    "    stop(\"--max-files must be a non-negative integer\", call. = FALSE)",
+    "  }",
+    "",
+    "  opts",
+    "}",
+    "",
+    "file_stem <- function(path) {",
+    "  sub(\"\\\\.mzML(\\\\.gz)?$\", \"\", basename(path), ignore.case = TRUE)",
+    "}",
+    "",
+    "remove_polarity_suffix <- function(sample_ids, polarity) {",
+    "  suffix <- paste0(\"_\", polarity)",
+    "  keep <- endsWith(tolower(sample_ids), tolower(suffix))",
+    "  trimmed <- sample_ids",
+    "  trimmed[keep] <- substr(trimmed[keep], 1L, nchar(trimmed[keep]) - nchar(suffix))",
+    "  trimmed",
+    "}",
+    "",
+    "list_mzml_files <- function(input_dir, max_files = 0L) {",
+    "  files <- sort(list.files(input_dir, pattern = \"\\\\.mzML(\\\\.gz)?$\", full.names = TRUE, ignore.case = TRUE))",
+    "  if (!length(files)) {",
+    "    stop(\"No mzML files found in \", input_dir, call. = FALSE)",
+    "  }",
+    "  if (max_files > 0L) {",
+    "    files <- head(files, max_files)",
+    "  }",
+    "  files",
+    "}",
+    "",
+    "polarity_candidate_codes <- function(polarity) {",
+    "  switch(",
+    "    polarity,",
+    "    positive = c(1L),",
+    "    negative = c(-1L, 0L),",
+    "    stop(\"Unsupported polarity: \", polarity, call. = FALSE)",
+    "  )",
+    "}",
+    "",
+    "try_filter_polarity_scans <- function(ms_data, polarity) {",
+    "  candidates <- polarity_candidate_codes(polarity)",
+    "  for (candidate in candidates) {",
+    "    filtered <- filterPolarity(ms_data, polarity = candidate)",
+    "    if (length(filtered)) {",
+    "      return(filtered)",
+    "    }",
+    "  }",
+    "  NULL",
+    "}",
+    "",
+    "observed_polarity_codes <- function(ms_data) {",
+    "  polarity_values <- tryCatch(polarity(ms_data), error = function(...) integer())",
+    "  unique_values <- sort(unique(polarity_values))",
+    "  unique_values <- unique_values[!is.na(unique_values)]",
+    "  if (!length(unique_values)) {",
+    "    return(\"none\")",
+    "  }",
+    "  paste(unique_values, collapse = \", \")",
+    "}",
+    "",
+    "serialise_list_columns <- function(df) {",
+    "  is_list_col <- vapply(df, is.list, logical(1))",
+    "  if (!any(is_list_col)) {",
+    "    return(df)",
+    "  }",
+    "",
+    "  for (nm in names(df)[is_list_col]) {",
+    "    df[[nm]] <- vapply(",
+    "      df[[nm]],",
+    "      function(x) paste(x, collapse = \";\"),",
+    "      character(1)",
+    "    )",
+    "  }",
+    "",
+    "  df",
+    "}",
+    "",
+    "find_column_name <- function(df, candidates, description) {",
+    "  df_names <- names(df)",
+    "  lower_names <- tolower(df_names)",
+    "  for (candidate in tolower(candidates)) {",
+    "    idx <- match(candidate, lower_names)",
+    "    if (!is.na(idx)) {",
+    "      return(df_names[[idx]])",
+    "    }",
+    "  }",
+    "  stop(",
+    "    \"sample_info.csv must contain a \", description,",
+    "    \" column. Looked for: \", paste(candidates, collapse = \", \"),",
+    "    call. = FALSE",
+    "  )",
+    "}",
+    "",
+    "load_sample_groups <- function(sample_info, polarity_files, polarity) {",
+    "  if (is.null(sample_info) || !nzchar(sample_info)) {",
+    "    return(rep(1L, length(polarity_files)))",
+    "  }",
+    "  if (!file.exists(sample_info)) {",
+    "    stop(\"sample_info.csv not found: \", sample_info, call. = FALSE)",
+    "  }",
+    "",
+    "  sample_info_df <- utils::read.csv(sample_info, stringsAsFactors = FALSE, check.names = FALSE)",
+    "  if (!nrow(sample_info_df)) {",
+    "    stop(\"No rows found in sample_info.csv: \", sample_info, call. = FALSE)",
+    "  }",
+    "",
+    "  sample_col <- find_column_name(",
+    "    sample_info_df,",
+    "    c(\"sample\", \"sample_name\", \"sample_id\", \"file\", \"file_name\", \"filename\"),",
+    "    \"sample identifier\"",
+    "  )",
+    "  group_col <- find_column_name(",
+    "    sample_info_df,",
+    "    c(\"sample_group\", \"group\", \"class\", \"sample_class\"),",
+    "    \"sample grouping\"",
+    "  )",
+    "",
+    "  sample_ids <- trimws(file_stem(sample_info_df[[sample_col]]))",
+    "  if (anyNA(sample_ids) || any(!nzchar(sample_ids))) {",
+    "    stop(\"sample_info.csv contains empty sample identifiers in column \", sample_col, call. = FALSE)",
+    "  }",
+    "  if (anyDuplicated(sample_ids)) {",
+    "    duplicates <- unique(sample_ids[duplicated(sample_ids)])",
+    "    stop(",
+    "      \"Duplicate sample identifiers in sample_info.csv: \",",
+    "      paste(duplicates, collapse = \", \"),",
+    "      call. = FALSE",
+    "    )",
+    "  }",
+    "",
+    "  group_values <- trimws(as.character(sample_info_df[[group_col]]))",
+    "  if (anyNA(group_values) || any(!nzchar(group_values))) {",
+    "    stop(\"sample_info.csv contains empty grouping values in column \", group_col, call. = FALSE)",
+    "  }",
+    "",
+    "  polarity_ids <- file_stem(polarity_files)",
+    "  base_ids <- remove_polarity_suffix(polarity_ids, polarity)",
+    "  matches <- match(base_ids, sample_ids)",
+    "",
+    "  missing <- is.na(matches)",
+    "  if (any(missing)) {",
+    "    matches[missing] <- match(polarity_ids[missing], sample_ids)",
+    "  }",
+    "",
+    "  if (anyNA(matches)) {",
+    "    missing_samples <- unique(base_ids[is.na(matches)])",
+    "    stop(",
+    "      \"sample_info.csv is missing rows for: \",",
+    "      paste(missing_samples, collapse = \", \"),",
+    "      call. = FALSE",
+    "    )",
+    "  }",
+    "",
+    "  matched_groups <- group_values[matches]",
+    "  as.integer(factor(matched_groups, levels = unique(matched_groups)))",
+    "}",
+    "",
+    "split_polarity_files <- function(files, polarity, out_dir) {",
+    "  dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)",
+    "  out_files <- character()",
+    "  skipped_files <- character()",
+    "",
+    "  for (i in seq_along(files)) {",
+    "    message(\"  Splitting \", basename(files[[i]]), \" -> \", polarity)",
+    "    ms_data <- readMSData(files = files[[i]], mode = \"onDisk\", msLevel. = 1L)",
+    "    filtered_ms_data <- try_filter_polarity_scans(ms_data, polarity)",
+    "",
+    "    if (is.null(filtered_ms_data)) {",
+    "      skipped_files <- c(",
+    "        skipped_files,",
+    "        paste0(basename(files[[i]]), \" [codes: \", observed_polarity_codes(ms_data), \"]\")",
+    "      )",
+    "      next",
+    "    }",
+    "",
+    "    out_file <- file.path(out_dir, paste0(file_stem(files[[i]]), \"_\", polarity, \".mzML\"))",
+    "    writeMSData(filtered_ms_data, file = out_file)",
+    "    out_files[[length(out_files) + 1L]] <- out_file",
+    "  }",
+    "",
+    "  if (length(skipped_files)) {",
+    "    message(",
+    "      \"  Skipped \", length(skipped_files), \" file(s) without \", polarity,",
+    "      \" scans: \", paste(skipped_files, collapse = \"; \")",
+    "    )",
+    "  }",
+    "",
+    "  out_files",
+    "}",
+    "",
+    "process_dataset <- function(input_dir, outdir, max_files = 0L, sample_info = NULL) {",
+    "  raw_files <- list_mzml_files(input_dir, max_files = max_files)",
+    "  temp_root <- file.path(tempdir(), paste0(\"xcms-process-\", format(Sys.time(), \"%Y%m%d%H%M%S\")))",
+    "  dir.create(temp_root, recursive = TRUE, showWarnings = FALSE)",
+    "  on.exit(unlink(temp_root, recursive = TRUE, force = TRUE), add = TRUE)",
+    "",
+    "  polarity_files <- split_polarity_files(raw_files, TARGET_POLARITY, temp_root)",
+    "  if (!length(polarity_files)) {",
+    "    stop(",
+    "      \"No files contained \", TARGET_POLARITY,",
+    "      \" scans. Input files had other polarity codes.\",",
+    "      call. = FALSE",
+    "    )",
+    "  }",
+    "",
+    "  dir.create(outdir, recursive = TRUE, showWarnings = FALSE)",
+    "  sample_groups <- load_sample_groups(sample_info, polarity_files, TARGET_POLARITY)",
+    "  serial <- SerialParam(progressbar = FALSE)",
+    "",
+    "  xdata <- readMSData(files = polarity_files, mode = \"onDisk\", msLevel. = 1L)",
+    "  xdata <- findChromPeaks(",
+    "    xdata,",
+    "    param = CentWaveParam(",
+    "      ppm = PEAK_PPM,",
+    "      peakwidth = PEAKWIDTH,",
+    "      snthresh = PEAK_SNTHRESH,",
+    "      prefilter = c(3L, 1000L),",
+    "      mzCenterFun = \"wMean\",",
+    "      integrate = 1L,",
+    "      mzdiff = -0.001,",
+    "      fitgauss = FALSE,",
+    "      noise = 0",
+    "    ),",
+    "    BPPARAM = serial",
+    "  )",
+    "",
+    "  if (length(polarity_files) > 1L) {",
+    "    xdata <- adjustRtime(",
+    "      xdata,",
+    "      param = ObiwarpParam(",
+    "        binSize = OBIWARP_BINSIZE,",
+    "        response = OBIWARP_RESPONSE,",
+    "        gapInit = OBIWARP_GAPINIT,",
+    "        gapExtend = OBIWARP_GAPEXTEND,",
+    "        factorDiag = 2,",
+    "        factorGap = 1,",
+    "        localAlignment = FALSE",
+    "      )",
+    "    )",
+    "  } else {",
+    "    message(\"Only one file present; skipping retention-time alignment.\")",
+    "  }",
+    "",
+    "  xdata <- groupChromPeaks(",
+    "    xdata,",
+    "    param = PeakDensityParam(",
+    "      sampleGroups = sample_groups,",
+    "      bw = GROUPING_BW,",
+    "      minFraction = GROUPING_MINFRACTION,",
+    "      minSamples = 1L,",
+    "      binSize = GROUPING_BINSIZE",
+    "    )",
+    "  )",
+    "",
+    "  utils::write.csv(featureValues(xdata, value = \"into\"), file = file.path(outdir, \"feature_values_into.csv\"))",
+    "  utils::write.csv(serialise_list_columns(featureDefinitions(xdata)), file = file.path(outdir, \"feature_definitions.csv\"), row.names = FALSE)",
+    "  utils::write.csv(chromPeaks(xdata), file = file.path(outdir, \"chrom_peaks.csv\"))",
+    "  saveRDS(xdata, file = file.path(outdir, \"xcms_result.rds\"))",
+    "",
+    "  message(\"Wrote outputs to \", normalizePath(outdir, winslash = \"/\", mustWork = FALSE))",
+    "}",
+    "",
+    "main <- function() {",
+    "  opts <- parse_args(commandArgs(trailingOnly = TRUE))",
+    "  process_dataset(opts$input_dir, opts$outdir, max_files = opts$max_files, sample_info = opts$sample_info)",
+    "}",
+    "",
+    "main()"
+  )
+
+  paste(lines, collapse = "\n")
+}
+
+main <- function() {
+  opts <- parse_args(commandArgs(trailingOnly = TRUE))
+  params <- load_best_parameters(opts$best, opts$row)
+
+  required_cols <- c(
+    "polarity",
+    "peak_ppm",
+    "peakwidth_min",
+    "peakwidth_max",
+    "peak_snthresh",
+    "obiwarp_binSize",
+    "obiwarp_response",
+    "obiwarp_gapInit",
+    "obiwarp_gapExtend",
+    "grouping_bw",
+    "grouping_minFraction",
+    "grouping_binSize"
+  )
+  require_columns(params, required_cols, opts$best)
+
+  script_text <- build_script_text(params, opts$best)
+  writeLines(script_text, con = opts$output)
+  message("Wrote processing script to ", normalizePath(opts$output, winslash = "/", mustWork = FALSE))
+}
+
+main()
