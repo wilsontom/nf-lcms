@@ -1,6 +1,6 @@
-# SARCoL XCMS Workflow
+# Nextflow for LCMS
 
-This repository contains a small XCMS workflow for LC-MS mzML data where files may contain mixed positive and negative scans.
+This repository contains a small XCMS workflow for LC-MS mzML data.
 
 The repository includes a small bundled dataset in [test-files](./test-files) for
 smoke tests and workstation validation.
