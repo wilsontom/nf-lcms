@@ -159,6 +159,12 @@ fi
 
 cd "${repo_root}"
 
+log_dir="${repo_root}/logs"
+timestamp="$(date +"%Y%m%d_%H%M%S")"
+log_file="${log_dir}/run_slurm_workflow_${timestamp}.log"
+
+mkdir -p "${log_dir}"
+
 echo "Launching workflow with:"
 echo "  profile=${profile}"
 if [[ -n "${slurm_queue}" ]]; then
@@ -171,4 +177,9 @@ if [[ "${profile}" == "apptainer" ]]; then
   echo "  apptainer_image=${apptainer_image}"
 fi
 
-exec nextflow run main.nf "${profile_args[@]}" "${param_args[@]}" "${nextflow_args[@]}"
+echo "  log_file=${log_file}"
+
+nohup nextflow run main.nf "${profile_args[@]}" "${param_args[@]}" "${nextflow_args[@]}" \
+  >"${log_file}" 2>&1 < /dev/null &
+
+echo "Workflow started in background (PID $!)."
