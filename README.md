@@ -1,6 +1,6 @@
 # Nextflow for LCMS
 
-This repository contains a small XCMS workflow for LC-MS mzML data.
+This repository contains a Nextflow workflow for LC-MS based metabolomics data.
 
 The repository includes a small bundled dataset in [test-files](./test-files) for
 smoke tests and workstation validation.
@@ -32,33 +32,6 @@ The launcher automatically:
 - falls back to the plain local profile when neither container runtime is installed
 - builds the default Docker image `sarcol-xcms:0.1.0` on first use
 - defaults to the bundled `test-files` dataset when you do not pass `--input`
-
-To build the container manually:
-
-```bash
-docker build -t sarcol-xcms:0.1.0 -f containers/Dockerfile .
-```
-
-To build an Apptainer image manually:
-
-```bash
-apptainer build containers/sarcol-xcms_0.1.0.sif containers/apptainer.def
-```
-
-If you do not want to use containers, install the local R dependencies with:
-
-```bash
-Rscript scripts/install_workflow_deps.R
-```
-
-Or restore the recorded R environment:
-
-```bash
-Rscript -e 'install.packages("renv", repos = "https://cloud.r-project.org"); renv::restore(lockfile = "renv.lock")'
-```
-
-The optional LAMP stage still requires a LAMP-capable image or a site-specific
-install command. The core packaged runtime covers the XCMS stages by default.
 
 ## Quick Start
 
@@ -104,15 +77,11 @@ Run through the launcher with automatic container selection:
 
 Run directly with the Docker profile:
 
-```bash
-nextflow run main.nf -profile docker --container_image sarcol-xcms:0.1.0 --polarity pos
-```
-
 Run directly with the Apptainer profile:
 
 ```bash
 nextflow run main.nf -profile apptainer \
-  --apptainer_image containers/sarcol-xcms_0.1.0.sif \
+  --apptainer_image containers/xcms_0.1.0.sif \
   --polarity pos
 ```
 
@@ -205,16 +174,6 @@ Dedicated SLURM launcher examples:
   --queue standard \
   --account my_account \
   --apptainer-image /path/to/xcms_r_env.sif
-```
-
-Basic shared-R example:
-
-```bash
-nextflow run main.nf -profile slurm \
-  --input '/path/to/projectA,/path/to/projectB' \
-  --polarity pos \
-  --slurm_queue standard \
-  --slurm_account my_account
 ```
 
 Basic Apptainer example:
