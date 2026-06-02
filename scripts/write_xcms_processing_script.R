@@ -5,11 +5,13 @@ usage <- function() {
     paste(
       "Usage:",
       "  Rscript scripts/write_xcms_processing_script.R --best=path/to/best_parameters.csv",
+      "                                                [--dataset=dataset_name --polarity=pos|neg]",
       "                                                [--output=process_xcms.R]",
       "                                                [--row=1]",
       "",
-      "Reads a best_parameters.csv file produced by optimise_xcms_params.R and",
-      "writes a standalone XCMS processing script with those parameters embedded.",
+      "Reads a best-parameters CSV and writes a standalone XCMS processing script",
+      "with those parameters embedded. When --dataset and --polarity are supplied,",
+      "the matching row is selected from best_parameters_all_datasets.csv.",
       sep = "\n"
     )
   )
@@ -18,6 +20,8 @@ usage <- function() {
 parse_args <- function(args) {
   opts <- list(
     best = NULL,
+    dataset = NULL,
+    polarity = NULL,
     output = "process_xcms.R",
     row = 1L
   )
@@ -28,6 +32,10 @@ parse_args <- function(args) {
       quit(save = "no", status = 0L)
     } else if (startsWith(arg, "--best=")) {
       opts$best <- sub("^--best=", "", arg)
+    } else if (startsWith(arg, "--dataset=")) {
+      opts$dataset <- sub("^--dataset=", "", arg)
+    } else if (startsWith(arg, "--polarity=")) {
+      opts$polarity <- sub("^--polarity=", "", arg)
     } else if (startsWith(arg, "--output=")) {
       opts$output <- sub("^--output=", "", arg)
     } else if (startsWith(arg, "--row=")) {
@@ -43,15 +51,63 @@ parse_args <- function(args) {
   if (is.na(opts$row) || opts$row < 1L) {
     stop("--row must be a positive integer", call. = FALSE)
   }
+  if (xor(is.null(opts$dataset), is.null(opts$polarity))) {
+    stop("--dataset and --polarity must be supplied together", call. = FALSE)
+  }
 
   opts
 }
 
-load_best_parameters <- function(path, row_index) {
+normalise_polarity <- function(value) {
+  requested <- tolower(trimws(as.character(value)))
+  mapping <- c(
+    pos = "positive",
+    positive = "positive",
+    neg = "negative",
+    negative = "negative"
+  )
+  mapped <- unname(mapping[[requested]])
+  if (is.null(mapped) || !nzchar(mapped)) {
+    stop("Unsupported polarity: ", value, call. = FALSE)
+  }
+  mapped
+}
+
+load_best_parameters <- function(path, row_index, dataset = NULL, polarity = NULL) {
   params <- utils::read.csv(path, stringsAsFactors = FALSE, check.names = FALSE)
   if (!nrow(params)) {
     stop("No rows found in ", path, call. = FALSE)
   }
+
+  if (!is.null(dataset) && !is.null(polarity)) {
+    require_columns(params, c("dataset", "polarity"), path)
+
+    normalised_dataset <- trimws(as.character(params$dataset))
+    normalised_polarity <- vapply(params$polarity, normalise_polarity, character(1))
+    target_dataset <- trimws(as.character(dataset))
+    target_polarity <- normalise_polarity(polarity)
+    matches <- which(normalised_dataset == target_dataset & normalised_polarity == target_polarity)
+
+    if (!length(matches)) {
+      stop(
+        "No matching row found in ", path,
+        " for dataset=", sQuote(target_dataset),
+        " and polarity=", sQuote(target_polarity),
+        call. = FALSE
+      )
+    }
+    if (length(matches) > 1L) {
+      stop(
+        "Multiple matching rows found in ", path,
+        " for dataset=", sQuote(target_dataset),
+        " and polarity=", sQuote(target_polarity),
+        call. = FALSE
+      )
+    }
+
+    return(params[matches[[1L]], , drop = FALSE])
+  }
+
   if (row_index > nrow(params)) {
     stop("--row=", row_index, " is out of range for ", path, call. = FALSE)
   }
@@ -428,7 +484,12 @@ build_script_text <- function(params, source_csv) {
 
 main <- function() {
   opts <- parse_args(commandArgs(trailingOnly = TRUE))
-  params <- load_best_parameters(opts$best, opts$row)
+  params <- load_best_parameters(
+    opts$best,
+    opts$row,
+    dataset = opts$dataset,
+    polarity = opts$polarity
+  )
 
   required_cols <- c(
     "polarity",
