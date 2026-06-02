@@ -4,7 +4,6 @@ set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="${script_dir}"
-default_docker_image="sarcol-xcms:0.1.0"
 default_apptainer_image="${repo_root}/containers/sarcol-xcms_0.1.0.sif"
 
 usage() {
@@ -13,23 +12,18 @@ Usage:
   ./run_workflow.sh [launcher options] [nextflow options and workflow params]
 
 Launcher options:
-  --profile docker|apptainer|local|auto
-  --container-image IMAGE
+  --profile hpc|local|auto
   --apptainer-image PATH
-  --no-build
   --help
 
 Examples:
   ./run_workflow.sh --polarity pos
-  ./run_workflow.sh --profile docker --input 'test-files' --polarity neg
-  ./run_workflow.sh --profile apptainer --apptainer-image containers/sarcol-xcms_0.1.0.sif --polarity pos
+  ./run_workflow.sh --profile hpc --apptainer-image /path/to/sarcol-xcms_0.1.0.sif --polarity pos
 EOF
 }
 
 profile="auto"
-container_image="${CONTAINER_IMAGE:-${default_docker_image}}"
 apptainer_image="${APPTAINER_IMAGE:-}"
-build_if_missing=1
 nextflow_args=()
 
 while [[ $# -gt 0 ]]; do
@@ -38,17 +32,9 @@ while [[ $# -gt 0 ]]; do
       profile="${2:-}"
       shift 2
       ;;
-    --container-image)
-      container_image="${2:-}"
-      shift 2
-      ;;
     --apptainer-image)
       apptainer_image="${2:-}"
       shift 2
-      ;;
-    --no-build)
-      build_if_missing=0
-      shift
       ;;
     --help|-h)
       usage
@@ -66,11 +52,13 @@ if ! command -v nextflow >/dev/null 2>&1; then
   exit 1
 fi
 
+if [[ -z "${apptainer_image}" && -f "${default_apptainer_image}" ]]; then
+  apptainer_image="${default_apptainer_image}"
+fi
+
 if [[ "${profile}" == "auto" ]]; then
-  if command -v apptainer >/dev/null 2>&1; then
-    profile="apptainer"
-  elif command -v docker >/dev/null 2>&1; then
-    profile="docker"
+  if command -v sbatch >/dev/null 2>&1 && command -v apptainer >/dev/null 2>&1 && [[ -n "${apptainer_image}" ]]; then
+    profile="hpc"
   else
     profile="local"
   fi
@@ -80,41 +68,23 @@ profile_args=()
 param_args=()
 
 case "${profile}" in
-  docker)
-    if ! command -v docker >/dev/null 2>&1; then
-      echo "docker profile selected but docker is not available." >&2
+  hpc)
+    if ! command -v sbatch >/dev/null 2>&1; then
+      echo "hpc profile selected but sbatch is not available." >&2
       exit 1
     fi
 
-    if ! docker image inspect "${container_image}" >/dev/null 2>&1; then
-      if [[ "${build_if_missing}" -eq 0 ]]; then
-        echo "Container image ${container_image} was not found. Build it first or omit --no-build." >&2
-        exit 1
-      fi
-
-      echo "Building Docker image ${container_image} from containers/Dockerfile"
-      docker build -t "${container_image}" -f "${repo_root}/containers/Dockerfile" "${repo_root}"
-    fi
-
-    profile_args=(-profile docker)
-    param_args=(--container_image "${container_image}")
-    ;;
-  apptainer)
     if ! command -v apptainer >/dev/null 2>&1; then
-      echo "apptainer profile selected but apptainer is not available." >&2
+      echo "hpc profile selected but apptainer is not available." >&2
       exit 1
-    fi
-
-    if [[ -z "${apptainer_image}" && -f "${default_apptainer_image}" ]]; then
-      apptainer_image="${default_apptainer_image}"
     fi
 
     if [[ -z "${apptainer_image}" ]]; then
-      echo "apptainer profile requires --apptainer-image PATH or ${default_apptainer_image} to exist." >&2
+      echo "hpc profile requires --apptainer-image PATH or ${default_apptainer_image} to exist." >&2
       exit 1
     fi
 
-    profile_args=(-profile apptainer)
+    profile_args=(-profile hpc)
     param_args=(--apptainer_image "${apptainer_image}")
     ;;
   local)
@@ -122,6 +92,7 @@ case "${profile}" in
       echo "local profile selected but Rscript is not available." >&2
       exit 1
     fi
+    profile_args=(-profile local)
     ;;
   *)
     echo "Unsupported profile: ${profile}" >&2
