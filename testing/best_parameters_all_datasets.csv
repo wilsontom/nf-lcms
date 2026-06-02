@@ -1,0 +1,3 @@
+dataset,polarity,peak_ppm,peakwidth_min,peakwidth_max,peak_snthresh,obiwarp_binSize,obiwarp_response,obiwarp_gapInit,obiwarp_gapExtend,grouping_bw,grouping_minFraction,grouping_binSize,n_features,mean_detection_rate,median_detection_rate,n_consistent_features,median_rsd,median_rt_sd,score
+test-files,positive,10,5,20,6,0.5,1,0.3,2.4,3,0.5,0.01,100,0.9,0.9,80,0.1,1,1
+test-files,negative,20,8,30,10,1,2,0.3,2.4,5,0.8,0.01,120,0.92,0.93,95,0.12,1.2,1.1
