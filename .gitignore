@@ -3,5 +3,5 @@
 .nextflow.log*
 work/
 nf-results/
-TEST/output/
+testing/output/
 containers/*.sif
