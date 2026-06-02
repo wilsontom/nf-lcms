@@ -1,25 +1,42 @@
 # Nextflow for LCMS
 
-This repository contains a Nextflow workflow for LC-MS based metabolomics data.
+This repository contains a Nextflow workflow for LC-MS data processing with XCMS.
 
-The repository includes a small bundled dataset in [test-files](./test-files) for
+The repository includes a small bundled dataset in [testing/test-files](./testing/test-files) for
 smoke tests and workstation validation.
 
 Main components:
 
-- [scripts/optimise_xcms_params.R](./scripts/optimise_xcms_params.R): optimises XCMS peak detection, RT alignment, and peak grouping parameters
-- [scripts/write_xcms_processing_script.R](./scripts/write_xcms_processing_script.R): generates a standalone XCMS processing script from a `best_parameters.csv` file
-- [main.nf](./main.nf): Nextflow workflow that runs optimisation, generates processing scripts, and runs processing
-- [nextflow.config](./nextflow.config): local, SLURM, and SLURM+Apptainer profiles
-- [SLURM_USAGE.md](./SLURM_USAGE.md): basic HPC usage instructions
-- [containers/Dockerfile](./containers/Dockerfile): portable container recipe for the core R/XCMS runtime
-- [containers/apptainer.def](./containers/apptainer.def): Apptainer recipe for workstation or HPC builds
-- [run_workflow.sh](./run_workflow.sh): launcher that prefers Apptainer, falls back to Docker, then local R
-- [run_slurm_workflow.sh](./run_slurm_workflow.sh): launcher for SLURM shared-R or SLURM+Apptainer execution
+- [scripts/optimise_xcms_params.R](./scripts/optimise_xcms_params.R): optional helper that creates `best_parameters_all_datasets.csv`
+- [scripts/write_xcms_processing_script.R](./scripts/write_xcms_processing_script.R): generates a standalone XCMS processing script from a best-parameters CSV
+- [main.nf](./main.nf): Nextflow workflow that processes LC-MS data with XCMS using a supplied `best_parameters_all_datasets.csv`
+- [testing/best_parameters_all_datasets.csv](./testing/best_parameters_all_datasets.csv): bundled example parameter table for the included `testing/test-files` dataset
+- [testing/run_smoke_test.sh](./testing/run_smoke_test.sh): smoke-test launcher for the bundled test assets
+- [nextflow.config](./nextflow.config): local and HPC profiles
+- [run_workflow.sh](./run_workflow.sh): launcher that prefers the HPC profile and falls back to local R
 
-## Portable Usage
+## GitHub Usage
 
-The easiest workstation setup is to use the launcher:
+Once this repository is hosted on GitHub, you can run it directly with the
+workflow namespace:
+
+```bash
+nextflow run <github-user-or-org>/nf-process-lcms --polarity pos
+```
+
+That command uses the bundled `testing/test-files` dataset and the bundled
+`best_parameters_all_datasets.csv` file.
+
+To run on your own data:
+
+```bash
+nextflow run <github-user-or-org>/nf-process-lcms \
+  --input '/data/projectA,/data/projectB' \
+  --best_parameters /path/to/best_parameters_all_datasets.csv \
+  --polarity pos
+```
+
+The launcher also works for local clones:
 
 ```bash
 ./run_workflow.sh --polarity pos
@@ -27,38 +44,37 @@ The easiest workstation setup is to use the launcher:
 
 The launcher automatically:
 
-- uses Apptainer when available
-- falls back to Docker when Apptainer is unavailable
-- falls back to the plain local profile when neither container runtime is installed
-- builds the default Docker image `sarcol-xcms:0.1.0` on first use
-- defaults to the bundled `test-files` dataset when you do not pass `--input`
+- uses the `hpc` profile when `sbatch` and Apptainer are available and a `.sif` image is supplied
+- falls back to the plain local profile when the HPC requirements are unavailable or no image is configured
+- defaults to the bundled `testing/test-files` dataset when you do not pass `--input`
+- defaults to the bundled `best_parameters_all_datasets.csv` file when you do not pass `--best_parameters`
 
 ## Quick Start
 
-Optimise parameters directly in R:
+Create a best-parameters table outside the workflow if you do not already have one:
 
 ```bash
 Rscript scripts/optimise_xcms_params.R \
   --polarities=positive,negative \
-  test-files
+  testing/test-files
 ```
 
-When a dataset contains files with `QC` in the filename, the optimisation step
-automatically uses only those QC files. If no QC-labelled files are present, it
-falls back to using all mzML files in the dataset.
+This writes `xcms-optimisation/best_parameters_all_datasets.csv`.
 
-Generate a processing script from one optimisation result:
+Generate a processing script for one dataset and polarity:
 
 ```bash
 Rscript scripts/write_xcms_processing_script.R \
-  --best=xcms-optimisation/test-files/positive/best_parameters.csv \
+  --best=xcms-optimisation/best_parameters_all_datasets.csv \
+  --dataset=test-files \
+  --polarity=pos \
   --output=process_test_files_positive.R
 ```
 
 Run the generated processing script:
 
 ```bash
-Rscript process_test_files_positive.R --outdir=processed-test-files-positive test-files
+Rscript process_test_files_positive.R --outdir=processed-test-files-positive testing/test-files
 ```
 
 ## Nextflow
@@ -72,42 +88,73 @@ nextflow run main.nf --polarity pos
 Run through the launcher with automatic container selection:
 
 ```bash
-./run_workflow.sh --input 'test-files' --polarity pos
+./run_workflow.sh --polarity pos
 ```
 
-Run directly with the Docker profile:
-
-Run directly with the Apptainer profile:
+Run directly with the HPC profile:
 
 ```bash
-nextflow run main.nf -profile apptainer \
-  --apptainer_image containers/xcms_0.1.0.sif \
+nextflow run main.nf -profile hpc \
+  --apptainer_image /path/to/xcms_0.1.0.sif \
+  --polarity pos
+```
+
+Run directly with the local profile:
+
+```bash
+nextflow run main.nf -profile local \
   --polarity pos
 ```
 
 To publish results somewhere else, set a base output directory:
 
 ```bash
-nextflow run main.nf --polarity pos -output-dir /path/to/results
+nextflow run main.nf \
+  --polarity pos \
+  -output-dir /path/to/results
 ```
 
 Reduced test run:
 
 ```bash
 nextflow run main.nf \
-  --input 'test-files' \
+  --input 'testing/test-files' \
   --polarity pos \
   --max_files 2
 ```
 
-If you omit `--input`, the workflow defaults to the bundled `test-files`
-directory. For real analyses, pass one or more dataset directories explicitly,
+If you omit `--input`, the workflow defaults to the bundled
+`testing/test-files` directory. For real analyses, pass one or more dataset directories explicitly,
 for example `--input '/data/projectA,/data/projectB'`.
 
 The Nextflow workflow processes one polarity per run. Use:
 
 - `--polarity pos` for positive-mode processing
 - `--polarity neg` for negative-mode processing
+
+The workflow uses `testing/best_parameters_all_datasets.csv` by
+default. Override it with `--best_parameters /path/to/best_parameters_all_datasets.csv`
+for real analyses.
+
+That CSV must contain at least:
+
+- `dataset`
+- `polarity`
+- `peak_ppm`
+- `peakwidth_min`
+- `peakwidth_max`
+- `peak_snthresh`
+- `obiwarp_binSize`
+- `obiwarp_response`
+- `obiwarp_gapInit`
+- `obiwarp_gapExtend`
+- `grouping_bw`
+- `grouping_minFraction`
+- `grouping_binSize`
+
+The `dataset` column must match the basename of each input directory. For
+example, `--input /data/projectA` expects `dataset=projectA` in the parameter
+table.
 
 The workflow uses Nextflow workflow outputs. The preferred way to change the
 published results location is `-output-dir /path/to/results`. A compatibility
@@ -124,67 +171,10 @@ polarity suffix added by the workflow.
 
 Default published outputs:
 
-- `nf-results/optimisation`
 - `nf-results/processing-scripts`
 - `nf-results/processed`
-- `nf-results/lamp-input`
 
 If you set `-output-dir /path/to/results`, those become:
 
-- `/path/to/results/optimisation`
 - `/path/to/results/processing-scripts`
 - `/path/to/results/processed`
-- `/path/to/results/lamp-input`
-
-Optional LAMP annotation stage:
-
-- disabled by default with `lamp_enabled = false`
-- when enabled, writes to `nf-results/lamp-annotation` by default or `/path/to/results/lamp-annotation` when `-output-dir /path/to/results` is set
-- the core packaged image does not install `lamp`; supply a custom image with `--lamp_container_image` or `--lamp_apptainer_image` if you enable this stage
-
-Example:
-
-```bash
-nextflow run main.nf \
-  --input 'test-files' \
-  --polarity pos \
-  --lamp_enabled true
-```
-
-## SLURM
-
-For cluster usage, see [SLURM_USAGE.md](./SLURM_USAGE.md).
-
-Dedicated SLURM launcher examples:
-
-```bash
-./run_slurm_workflow.sh \
-  --profile shared \
-  --input '/path/to/projectA' \
-  --polarity pos \
-  --queue short \
-  --account my_account
-```
-
-```bash
-./run_slurm_workflow.sh \
-  --profile apptainer \
-  --input '/path/to/projectA,/path/to/projectB' \
-  --polarity neg \
-  --queue standard \
-  --account my_account \
-  --apptainer-image /path/to/xcms_r_env.sif
-```
-
-Basic Apptainer example:
-
-```bash
-nextflow run main.nf -profile slurm_apptainer \
-  --input '/path/to/projectA,/path/to/projectB' \
-  --polarity neg \
-  --slurm_queue standard \
-  --slurm_account my_account \
-  --apptainer_image /path/to/xcms_r_env.sif \
-  --lamp_enabled true \
-  --lamp_apptainer_image /path/to/lamp_env.sif
-```
