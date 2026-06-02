@@ -1,9 +1,8 @@
-# Nextflow for LCMS
+# nf-process-lcms
 
 This repository contains a Nextflow workflow for LC-MS data processing with XCMS.
 
-The repository includes a small bundled dataset in [testing/test-files](./testing/test-files) for
-smoke tests and workstation validation.
+The repository includes a small bundled dataset in [testing/test-files](./testing/test-files) for smoke tests and workstation validation.
 
 Main components:
 
@@ -15,10 +14,9 @@ Main components:
 - [nextflow.config](./nextflow.config): local and HPC profiles
 - [run_workflow.sh](./run_workflow.sh): launcher that prefers the HPC profile and falls back to local R
 
-## GitHub Usage
+## Usage
 
-Once this repository is hosted on GitHub, you can run it directly with the
-workflow namespace:
+The repository is packaged to run directly through the Nextflow workflow namespace, for example:
 
 ```bash
 nextflow run <github-user-or-org>/nf-process-lcms --polarity pos
@@ -41,13 +39,6 @@ The launcher also works for local clones:
 ```bash
 ./run_workflow.sh --polarity pos
 ```
-
-The launcher automatically:
-
-- uses the `hpc` profile when `sbatch` and Apptainer are available and a `.sif` image is supplied
-- falls back to the plain local profile when the HPC requirements are unavailable or no image is configured
-- defaults to the bundled `testing/test-files` dataset when you do not pass `--input`
-- defaults to the bundled `best_parameters_all_datasets.csv` file when you do not pass `--best_parameters`
 
 ## Quick Start
 
@@ -76,6 +67,21 @@ Run the generated processing script:
 ```bash
 Rscript process_test_files_positive.R --outdir=processed-test-files-positive testing/test-files
 ```
+ 
+## Profiles
+
+- `local`: runs with the local executor and a local R installation.
+- `hpc`: runs with the SLURM executor and Apptainer enabled.
+
+The `hpc` profile also accepts:
+
+- `--apptainer_image`
+- `--apptainer_cache_dir`
+- `--apptainer_run_options`
+- `--slurm_queue`
+- `--slurm_account`
+- `--slurm_cluster_options`
+- `--slurm_per_cpu_mem true`
 
 ## Nextflow
 
