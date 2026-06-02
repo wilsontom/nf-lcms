@@ -88,7 +88,6 @@ resolve_worker_count <- function(requested = NA_integer_) {
 
   env_candidates <- c(
     "NXF_TASK_CPUS",
-    "SLURM_CPUS_PER_TASK",
     "NSLOTS",
     "OMP_NUM_THREADS"
   )
