@@ -1,5 +1,9 @@
 # nf-process-lcms
 
+[![CI](https://github.com/wilsontom/nf-process-lcms/actions/workflows/ci.yml/badge.svg)](https://github.com/wilsontom/nf-process-lcms/actions/workflows/ci.yml)
+[![Nextflow](https://img.shields.io/badge/nextflow-26.04.0-23aa62.svg)](https://www.nextflow.io/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
 This repository contains a Nextflow workflow for LC-MS data processing with XCMS.
 
 The repository includes a small bundled dataset in [testing/test-files](./testing/test-files) for smoke tests and workstation validation.
