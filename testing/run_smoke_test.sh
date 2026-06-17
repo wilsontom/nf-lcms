@@ -10,6 +10,7 @@ output="${OUTPUT:-${repo_root}/nf-results/smoke-test}"
 input="${INPUT:-${repo_root}/testing/test-files}"
 polarity="${POLARITY:-pos}"
 max_files="${MAX_FILES:-2}"
+cpus="${CPUS:-1}"
 resume_flag="${RESUME_FLAG:-}"
 profile="${PROFILE:-auto}"
 apptainer_image="${APPTAINER_IMAGE:-}"
@@ -33,6 +34,7 @@ echo "Running smoke test with:"
 echo "  input=${input}"
 echo "  polarity=${polarity}"
 echo "  max_files=${max_files}"
+echo "  cpus=${cpus}"
 echo "  output=${output}"
 echo "  profile=${profile}"
 
@@ -50,6 +52,7 @@ nextflow_args=(
   --best_parameters "${best_parameters}"
   --polarity "${polarity}"
   --max_files "${max_files}"
+  --cpus "${cpus}"
 )
 
 if [[ -n "${resume_flag}" ]]; then

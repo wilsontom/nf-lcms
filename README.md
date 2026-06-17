@@ -69,7 +69,7 @@ Rscript scripts/write_xcms_processing_script.R \
 Run the generated processing script:
 
 ```bash
-Rscript process_test_files_positive.R --outdir=processed-test-files-positive testing/test-files
+Rscript process_test_files_positive.R --outdir=processed-test-files-positive --cpus=4 testing/test-files
 ```
  
 ## Profiles
@@ -86,6 +86,7 @@ The `hpc` profile also accepts:
 - `--slurm_account`
 - `--slurm_cluster_options`
 - `--slurm_per_cpu_mem true`
+- `--cpus`
 
 ## Nextflow
 
@@ -106,7 +107,8 @@ Run directly with the HPC profile:
 ```bash
 nextflow run main.nf -profile hpc \
   --apptainer_image /path/to/xcms_0.1.0.sif \
-  --polarity pos
+  --polarity pos \
+  --cpus 4
 ```
 
 Run directly with the local profile:
@@ -130,7 +132,8 @@ Reduced test run:
 nextflow run main.nf \
   --input 'testing/test-files' \
   --polarity pos \
-  --max_files 2
+  --max_files 2 \
+  --cpus 2
 ```
 
 If you omit `--input`, the workflow defaults to the bundled
@@ -145,6 +148,12 @@ The Nextflow workflow processes one polarity per run. Use:
 The workflow uses `testing/best_parameters_all_datasets.csv` by
 default. Override it with `--best_parameters /path/to/best_parameters_all_datasets.csv`
 for real analyses.
+
+Use `--cpus N` to request `N` CPU cores for each XCMS processing task. The
+`xcms_heavy` Nextflow tasks request that count from the selected executor, and
+the generated processing script uses it as the BiocParallel worker count for
+XCMS peak detection and registers it as the default backend for later
+BiocParallel-aware steps. The default is `--cpus 1`.
 
 That CSV must contain at least:
 
@@ -170,8 +179,11 @@ The workflow uses Nextflow workflow outputs. The preferred way to change the
 published results location is `-output-dir /path/to/results`. A compatibility
 alias `--output /path/to/results` is also supported.
 
-If you supply `--sample_info sample_info.csv`, the processing stage uses that CSV
-to define XCMS sample groups. The file must contain:
+If you supply `--sample_info sample_info.csv`, the processing stage first
+filters the input directory to the mzML files listed in that CSV, then uses the
+same CSV to define XCMS sample groups. Extra mzML files in the input directory
+are ignored. Samples listed in `sample_info.csv` must have matching mzML files,
+otherwise the run fails. The file must contain:
 
 - a sample identifier column such as `sample`, `sample_name`, `sample_id`, `file`, `file_name`, or `filename`
 - a grouping column such as `sample_group`, `group`, `class`, or `sample_class`

@@ -5,6 +5,7 @@ params.input_pattern = "${projectDir}/testing/test-files"
 params.best_parameters = "${projectDir}/testing/best_parameters_all_datasets.csv"
 params.polarity = null
 params.max_files = 0
+params.cpus = 1
 params.sample_info = null
 
 params.output = null
@@ -47,9 +48,28 @@ def normaliseRequestedPolarity(value) {
     mapping[requested]
 }
 
+def normalisePositiveInteger(value, name) {
+    if (value == null) {
+        error "${name} must be a positive integer"
+    }
+
+    def normalised = value.toString().trim()
+    if (!(normalised ==~ /[0-9]+/)) {
+        error "${name} must be a positive integer"
+    }
+
+    def parsed = normalised as int
+    if (parsed < 1) {
+        error "${name} must be a positive integer"
+    }
+
+    parsed
+}
+
 process GENERATE_PROCESSING_SCRIPT {
     label 'small_task'
     tag "${dataset}:${polarity}"
+    cpus 1
 
     input:
     tuple val(dataset), val(polarity), path(best_csv)
@@ -71,6 +91,7 @@ process GENERATE_PROCESSING_SCRIPT {
 process RUN_XCMS_PROCESSING {
     label 'xcms_heavy'
     tag "${dataset}:${polarity}"
+    cpus { params.cpus as int }
 
     input:
     tuple val(dataset), val(polarity), path(process_script), path(dataset_dir), val(max_files)
@@ -83,6 +104,7 @@ process RUN_XCMS_PROCESSING {
     Rscript "${process_script}" \
       --outdir="processed_${dataset}_${polarity}" \
       --max-files=${max_files} \
+      --cpus=${task.cpus} \
       "${dataset_dir}"
     """
 }
@@ -90,6 +112,7 @@ process RUN_XCMS_PROCESSING {
 process RUN_XCMS_PROCESSING_WITH_SAMPLE_INFO {
     label 'xcms_heavy'
     tag "${dataset}:${polarity}"
+    cpus { params.cpus as int }
 
     input:
     tuple val(dataset), val(polarity), path(process_script), path(dataset_dir), val(max_files), path(sample_info)
@@ -103,6 +126,7 @@ process RUN_XCMS_PROCESSING_WITH_SAMPLE_INFO {
       --outdir="processed_${dataset}_${polarity}" \
       --max-files=${max_files} \
       --sample-info="${sample_info}" \
+      --cpus=${task.cpus} \
       "${dataset_dir}"
     """
 }
@@ -116,6 +140,7 @@ workflow {
     def sampleInfoFile = params.sample_info ? file(params.sample_info, checkIfExists: true) : null
     def selectedPolarity = normaliseRequestedPolarity(params.polarity)
     def maxFiles = params.max_files
+    def requestedCpus = normalisePositiveInteger(params.cpus, '--cpus')
     def writeScript = file("${projectDir}/scripts/write_xcms_processing_script.R", checkIfExists: true)
 
     if (bestParametersFile == null) {
@@ -127,7 +152,7 @@ workflow {
         : Channel.fromPath(params.input_pattern, type: 'dir', checkIfExists: true)
 
     def inputSummary = inputTargets ? inputTargets.join(', ') : params.input_pattern.toString()
-    log.info "Workflow inputs: input=${inputSummary}; polarity=${selectedPolarity}; best_parameters=${bestParametersFile}"
+    log.info "Workflow inputs: input=${inputSummary}; polarity=${selectedPolarity}; best_parameters=${bestParametersFile}; cpus=${requestedCpus}"
 
     datasetSource
         .ifEmpty { error "No input directories found. Set --input or adjust --input_pattern." }
