@@ -97,7 +97,12 @@ process RUN_XCMS_PROCESSING {
     tuple val(dataset), val(polarity), path(process_script), path(dataset_dir), val(max_files)
 
     output:
-    tuple val(dataset), val(polarity), path("processed_${dataset}_${polarity}"), emit: processed_dirs
+    tuple val(dataset), val(polarity),
+        path("${dataset}_${polarity}_feature_values_into.csv"),
+        path("${dataset}_${polarity}_feature_definitions.csv"),
+        path("${dataset}_${polarity}_chrom_peaks.csv"),
+        path("${dataset}_${polarity}_xcms_result.rds"),
+        emit: processed_files
 
     script:
     """
@@ -106,6 +111,11 @@ process RUN_XCMS_PROCESSING {
       --max-files=${max_files} \
       --cpus=${task.cpus} \
       "${dataset_dir}"
+
+    mv "processed_${dataset}_${polarity}/feature_values_into.csv" "${dataset}_${polarity}_feature_values_into.csv"
+    mv "processed_${dataset}_${polarity}/feature_definitions.csv" "${dataset}_${polarity}_feature_definitions.csv"
+    mv "processed_${dataset}_${polarity}/chrom_peaks.csv" "${dataset}_${polarity}_chrom_peaks.csv"
+    mv "processed_${dataset}_${polarity}/xcms_result.rds" "${dataset}_${polarity}_xcms_result.rds"
     """
 }
 
@@ -118,7 +128,12 @@ process RUN_XCMS_PROCESSING_WITH_SAMPLE_INFO {
     tuple val(dataset), val(polarity), path(process_script), path(dataset_dir), val(max_files), path(sample_info)
 
     output:
-    tuple val(dataset), val(polarity), path("processed_${dataset}_${polarity}"), emit: processed_dirs
+    tuple val(dataset), val(polarity),
+        path("${dataset}_${polarity}_feature_values_into.csv"),
+        path("${dataset}_${polarity}_feature_definitions.csv"),
+        path("${dataset}_${polarity}_chrom_peaks.csv"),
+        path("${dataset}_${polarity}_xcms_result.rds"),
+        emit: processed_files
 
     script:
     """
@@ -128,6 +143,11 @@ process RUN_XCMS_PROCESSING_WITH_SAMPLE_INFO {
       --sample-info="${sample_info}" \
       --cpus=${task.cpus} \
       "${dataset_dir}"
+
+    mv "processed_${dataset}_${polarity}/feature_values_into.csv" "${dataset}_${polarity}_feature_values_into.csv"
+    mv "processed_${dataset}_${polarity}/feature_definitions.csv" "${dataset}_${polarity}_feature_definitions.csv"
+    mv "processed_${dataset}_${polarity}/chrom_peaks.csv" "${dataset}_${polarity}_chrom_peaks.csv"
+    mv "processed_${dataset}_${polarity}/xcms_result.rds" "${dataset}_${polarity}_xcms_result.rds"
     """
 }
 
@@ -187,15 +207,15 @@ workflow {
 
     publish:
     processing_scripts = generated_scripts.scripts
-    processed = processed_result.processed_dirs
+    processed = processed_result.processed_files
 }
 
 output {
     processing_scripts {
-        path 'processing-scripts'
+        path '.'
     }
 
     processed {
-        path 'processed'
+        path '.'
     }
 }

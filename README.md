@@ -197,12 +197,15 @@ adds standard columns (`xcms_sample_id`, `xcms_sample_group`,
 `xcms_sample_group_id`, and `xcms_input_file`) alongside the original columns
 from `sample_info.csv`.
 
-Default published outputs:
+Published outputs are written directly into the first level of the output
+directory. By default this is `nf-results`; if you set
+`-output-dir /path/to/results`, files are written directly under
+`/path/to/results`.
 
-- `nf-results/processing-scripts`
-- `nf-results/processed`
+For each dataset and polarity, the workflow publishes:
 
-If you set `-output-dir /path/to/results`, those become:
-
-- `/path/to/results/processing-scripts`
-- `/path/to/results/processed`
+- `<dataset>_<polarity>_process_xcms.R`
+- `<dataset>_<polarity>_feature_values_into.csv`
+- `<dataset>_<polarity>_feature_definitions.csv`
+- `<dataset>_<polarity>_chrom_peaks.csv`
+- `<dataset>_<polarity>_xcms_result.rds`
