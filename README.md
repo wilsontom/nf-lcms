@@ -191,6 +191,12 @@ otherwise the run fails. The file must contain:
 Sample identifiers are matched against mzML basenames with or without the
 polarity suffix added by the workflow.
 
+When `--sample_info` is supplied, the saved `xcms_result.rds` also contains
+the matched sample information in `pData(phenoData(xcms_result))`. The workflow
+adds standard columns (`xcms_sample_id`, `xcms_sample_group`,
+`xcms_sample_group_id`, and `xcms_input_file`) alongside the original columns
+from `sample_info.csv`.
+
 Default published outputs:
 
 - `nf-results/processing-scripts`
