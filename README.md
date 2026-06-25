@@ -195,7 +195,10 @@ When `--sample_info` is supplied, the saved `xcms_result.rds` also contains
 the matched sample information in `pData(phenoData(xcms_result))`. The workflow
 adds standard columns (`xcms_sample_id`, `xcms_sample_group`,
 `xcms_sample_group_id`, and `xcms_input_file`) alongside the original columns
-from `sample_info.csv`.
+from `sample_info.csv`. If an original `sample_info.csv` column name conflicts
+with an existing XCMS phenotype column, the original column is retained with a
+`sample_info_` prefix. The full unfiltered CSV is also saved on the object as
+`attr(xcms_result, "sample_info")$data`.
 
 Published outputs are written directly into the first level of the output
 directory. By default this is `nf-results`; if you set
