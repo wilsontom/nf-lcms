@@ -7,6 +7,7 @@ params.polarity = null
 params.max_files = 0
 params.cpus = 1
 params.sample_info = null
+params.jobid = null
 
 params.output = null
 

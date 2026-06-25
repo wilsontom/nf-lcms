@@ -87,6 +87,7 @@ The `hpc` profile also accepts:
 - `--slurm_cluster_options`
 - `--slurm_per_cpu_mem true`
 - `--cpus`
+- `--jobid`: optional SLURM job name
 
 ## Nextflow
 
