@@ -4,15 +4,18 @@
 [![Nextflow](https://img.shields.io/badge/nextflow-26.04.0-23aa62.svg)](https://www.nextflow.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-This repository contains a Nextflow workflow for LC-MS data processing with XCMS.
+This repository contains a Nextflow workflow that optimises XCMS parameters and
+processes LC-MS data in the same run. It can also process data with a supplied
+parameter table.
 
 The repository includes a small bundled dataset in [testing/test-files](./testing/test-files) for smoke tests and workstation validation.
 
 Main components:
 
-- [scripts/optimise_xcms_params.R](./scripts/optimise_xcms_params.R): optional helper that creates `best_parameters_all_datasets.csv`
+- [main.nf](./main.nf): entry workflow for input discovery, stage selection, and output publishing
+- [subworkflows/optimise_lcms.nf](./subworkflows/optimise_lcms.nf): runs [the XCMS optimiser](./scripts/optimise_xcms_params.R) and emits a parameter table for each dataset
+- [subworkflows/process_lcms.nf](./subworkflows/process_lcms.nf): generates a processing script and runs XCMS
 - [scripts/write_xcms_processing_script.R](./scripts/write_xcms_processing_script.R): generates a standalone XCMS processing script from a best-parameters CSV
-- [main.nf](./main.nf): Nextflow workflow that processes LC-MS data with XCMS using a supplied `best_parameters_all_datasets.csv`
 - [testing/best_parameters_all_datasets.csv](./testing/best_parameters_all_datasets.csv): bundled example parameter table for the included `testing/test-files` dataset
 - [testing/run_smoke_test.sh](./testing/run_smoke_test.sh): smoke-test launcher for the bundled test assets
 - [nextflow.config](./nextflow.config): local and HPC profiles
@@ -26,17 +29,19 @@ The repository is packaged to run directly through the Nextflow workflow namespa
 nextflow run <github-user-or-org>/nf-process-lcms --polarity pos
 ```
 
-That command uses the bundled `testing/test-files` dataset and the bundled
-`best_parameters_all_datasets.csv` file.
+That command optimises parameters and processes the bundled
+`testing/test-files` dataset.
 
-To run on your own data:
+To optimise and process your own data:
 
 ```bash
 nextflow run <github-user-or-org>/nf-process-lcms \
   --input '/data/projectA,/data/projectB' \
-  --best_parameters /path/to/best_parameters_all_datasets.csv \
   --polarity pos
 ```
+
+To reuse an existing parameter table, add
+`--best_parameters /path/to/best_parameters_all_datasets.csv`.
 
 The launcher also works for local clones:
 
@@ -46,7 +51,7 @@ The launcher also works for local clones:
 
 ## Quick Start
 
-Create a best-parameters table outside the workflow if you do not already have one:
+You can also create a best-parameters table outside Nextflow:
 
 ```bash
 Rscript scripts/optimise_xcms_params.R \
@@ -133,6 +138,7 @@ Reduced test run:
 nextflow run main.nf \
   --input 'testing/test-files' \
   --polarity pos \
+  --optimisation_max_files 2 \
   --max_files 2 \
   --cpus 2
 ```
@@ -140,15 +146,22 @@ nextflow run main.nf \
 If you omit `--input`, the workflow defaults to the bundled
 `testing/test-files` directory. For real analyses, pass one or more dataset directories explicitly,
 for example `--input '/data/projectA,/data/projectB'`.
+Use distinct directory basenames because the workflow uses each basename as its
+dataset ID.
 
 The Nextflow workflow processes one polarity per run. Use:
 
 - `--polarity pos` for positive-mode processing
 - `--polarity neg` for negative-mode processing
 
-The workflow uses `testing/best_parameters_all_datasets.csv` by
-default. Override it with `--best_parameters /path/to/best_parameters_all_datasets.csv`
-for real analyses.
+By default, the optimiser evaluates the input mzML files for the selected
+polarity as one sample group. Use `--optimisation_max_files N` to limit the
+number of input files considered for optimisation. Use `--max_files N` to
+limit the number considered for processing. Both default to `0` for no limit.
+
+When you supply `--best_parameters`, the workflow skips optimisation.
+For a processing-only check on the bundled data, use
+`--best_parameters testing/best_parameters_all_datasets.csv`.
 
 Use `--cpus N` to request `N` CPU cores for each XCMS processing task. The
 `xcms_heavy` Nextflow tasks request that count from the selected executor, and
@@ -191,6 +204,7 @@ otherwise the run fails. The file must contain:
 
 Sample identifiers are matched against mzML basenames with or without the
 polarity suffix added by the workflow.
+The optimiser uses the input dataset with its own file limit.
 
 When `--sample_info` is supplied, the saved `xcms_result.rds` also contains
 the matched sample information in `pData(phenoData(xcms_result))`. The workflow
@@ -201,12 +215,13 @@ with an existing XCMS phenotype column, the original column is retained with a
 `sample_info_` prefix. The full unfiltered CSV is also saved on the object as
 `attr(xcms_result, "sample_info")$data`.
 
-Published outputs are written directly into the first level of the output
-directory. By default this is `nf-results`; if you set
-`-output-dir /path/to/results`, files are written directly under
-`/path/to/results`.
+The default output directory is `nf-results`. Optimisation publishes its
+parameter table and diagnostics under `optimisation/<dataset>/<polarity>/`.
+The parameter table in each directory is `best_parameters_all_datasets.csv`
+and can be reused for that dataset and polarity.
 
-For each dataset and polarity, the workflow publishes:
+For each dataset and polarity, the workflow publishes the processing files
+at the top level of the output directory:
 
 - `<dataset>_<polarity>_process_xcms.R`
 - `<dataset>_<polarity>_feature_values_into.csv`

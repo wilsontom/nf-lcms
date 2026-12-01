@@ -93,3 +93,13 @@ jobs:
         env:
           OUTPUT: ${{ runner.temp }}/nf-results/smoke-test
         run: testing/run_smoke_test.sh
+
+      - name: Verify optimisation feeds processing
+        env:
+          OUTPUT: ${{ runner.temp }}/nf-results/combined
+        run: |
+          nextflow run main.nf -profile local -output-dir "$OUTPUT" \
+            --polarity pos --optimisation_max_files 2 --max_files 2
+
+          test -s "$OUTPUT/optimisation/test-files/positive/best_parameters_all_datasets.csv"
+          test -s "$OUTPUT/test-files_positive_xcms_result.rds"

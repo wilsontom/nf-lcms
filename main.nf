@@ -1,15 +1,7 @@
 nextflow.enable.dsl = 2
 
-params.input = null
-params.input_pattern = "${projectDir}/testing/test-files"
-params.best_parameters = "${projectDir}/testing/best_parameters_all_datasets.csv"
-params.polarity = null
-params.max_files = 0
-params.cpus = 1
-params.sample_info = null
-params.jobid = null
-
-params.output = null
+include { OPTIMISE_LCMS } from './subworkflows/optimise_lcms'
+include { PROCESS_LCMS } from './subworkflows/process_lcms'
 
 def normaliseCsvList(value) {
     if (value == null) {
@@ -49,169 +41,73 @@ def normaliseRequestedPolarity(value) {
     mapping[requested]
 }
 
-def normalisePositiveInteger(value, name) {
-    if (value == null) {
-        error "${name} must be a positive integer"
+def normaliseInteger(value, name, minimum) {
+    def normalised = value?.toString()?.trim()
+    if (!(normalised ==~ /[0-9]+/) || !normalised.isInteger() || normalised.toInteger() < minimum) {
+        def requirement = minimum == 0 ? 'a non-negative integer' : 'a positive integer'
+        error "${name} must be ${requirement}"
     }
 
-    def normalised = value.toString().trim()
-    if (!(normalised ==~ /[0-9]+/)) {
-        error "${name} must be a positive integer"
-    }
-
-    def parsed = normalised as int
-    if (parsed < 1) {
-        error "${name} must be a positive integer"
-    }
-
-    parsed
-}
-
-process GENERATE_PROCESSING_SCRIPT {
-    label 'small_task'
-    tag "${dataset}:${polarity}"
-    cpus 1
-
-    input:
-    tuple val(dataset), val(polarity), path(best_csv)
-    path write_script
-
-    output:
-    tuple val(dataset), val(polarity), path("${dataset}_${polarity}_process_xcms.R"), emit: scripts
-
-    script:
-    """
-    Rscript "${write_script}" \
-      --best="${best_csv}" \
-      --dataset="${dataset}" \
-      --polarity="${polarity}" \
-      --output="${dataset}_${polarity}_process_xcms.R"
-    """
-}
-
-process RUN_XCMS_PROCESSING {
-    label 'xcms_heavy'
-    tag "${dataset}:${polarity}"
-    cpus { params.cpus as int }
-
-    input:
-    tuple val(dataset), val(polarity), path(process_script), path(dataset_dir), val(max_files)
-
-    output:
-    tuple val(dataset), val(polarity),
-        path("${dataset}_${polarity}_feature_values_into.csv"),
-        path("${dataset}_${polarity}_feature_definitions.csv"),
-        path("${dataset}_${polarity}_chrom_peaks.csv"),
-        path("${dataset}_${polarity}_xcms_result.rds"),
-        emit: processed_files
-
-    script:
-    """
-    Rscript "${process_script}" \
-      --outdir="processed_${dataset}_${polarity}" \
-      --max-files=${max_files} \
-      --cpus=${task.cpus} \
-      "${dataset_dir}"
-
-    mv "processed_${dataset}_${polarity}/feature_values_into.csv" "${dataset}_${polarity}_feature_values_into.csv"
-    mv "processed_${dataset}_${polarity}/feature_definitions.csv" "${dataset}_${polarity}_feature_definitions.csv"
-    mv "processed_${dataset}_${polarity}/chrom_peaks.csv" "${dataset}_${polarity}_chrom_peaks.csv"
-    mv "processed_${dataset}_${polarity}/xcms_result.rds" "${dataset}_${polarity}_xcms_result.rds"
-    """
-}
-
-process RUN_XCMS_PROCESSING_WITH_SAMPLE_INFO {
-    label 'xcms_heavy'
-    tag "${dataset}:${polarity}"
-    cpus { params.cpus as int }
-
-    input:
-    tuple val(dataset), val(polarity), path(process_script), path(dataset_dir), val(max_files), path(sample_info)
-
-    output:
-    tuple val(dataset), val(polarity),
-        path("${dataset}_${polarity}_feature_values_into.csv"),
-        path("${dataset}_${polarity}_feature_definitions.csv"),
-        path("${dataset}_${polarity}_chrom_peaks.csv"),
-        path("${dataset}_${polarity}_xcms_result.rds"),
-        emit: processed_files
-
-    script:
-    """
-    Rscript "${process_script}" \
-      --outdir="processed_${dataset}_${polarity}" \
-      --max-files=${max_files} \
-      --sample-info="${sample_info}" \
-      --cpus=${task.cpus} \
-      "${dataset_dir}"
-
-    mv "processed_${dataset}_${polarity}/feature_values_into.csv" "${dataset}_${polarity}_feature_values_into.csv"
-    mv "processed_${dataset}_${polarity}/feature_definitions.csv" "${dataset}_${polarity}_feature_definitions.csv"
-    mv "processed_${dataset}_${polarity}/chrom_peaks.csv" "${dataset}_${polarity}_chrom_peaks.csv"
-    mv "processed_${dataset}_${polarity}/xcms_result.rds" "${dataset}_${polarity}_xcms_result.rds"
-    """
+    normalised.toInteger()
 }
 
 workflow {
     main:
     def inputTargets = normaliseCsvList(params.input)
+    def selectedPolarity = normaliseRequestedPolarity(params.polarity)
+    def sampleInfoFile = params.sample_info ? file(params.sample_info, checkIfExists: true) : null
+    def writeScript = file("${projectDir}/scripts/write_xcms_processing_script.R", checkIfExists: true)
+    def requestedCpus = normaliseInteger(params.cpus, '--cpus', 1)
+    def maxFiles = normaliseInteger(params.max_files, '--max_files', 0)
+    def sourcePaths = inputTargets ?: params.input_pattern
+
+    datasets = Channel.fromPath(sourcePaths, type: 'dir', checkIfExists: true)
+        .toList()
+        .flatMap { dirs ->
+            if (!dirs) {
+                error "No input directories found. Set --input or adjust --input_pattern."
+            }
+
+            def byName = dirs.groupBy { it.getFileName().toString() }
+            def duplicates = byName.findAll { name, paths -> paths.size() > 1 }.keySet()
+            if (duplicates) {
+                error "Input directory basenames must be unique. Duplicates: ${duplicates.join(', ')}"
+            }
+
+            dirs.collect { dir -> tuple(dir.getFileName().toString(), selectedPolarity, dir) }
+        }
+
     def bestParametersFile = params.best_parameters
         ? file(params.best_parameters, checkIfExists: true)
         : null
-    def sampleInfoFile = params.sample_info ? file(params.sample_info, checkIfExists: true) : null
-    def selectedPolarity = normaliseRequestedPolarity(params.polarity)
-    def maxFiles = params.max_files
-    def requestedCpus = normalisePositiveInteger(params.cpus, '--cpus')
-    def writeScript = file("${projectDir}/scripts/write_xcms_processing_script.R", checkIfExists: true)
+    log.info "Workflow inputs: input=${sourcePaths}; polarity=${selectedPolarity}; best_parameters=${bestParametersFile ?: 'optimise'}; cpus=${requestedCpus}"
 
-    if (bestParametersFile == null) {
-        error "No best parameter table supplied. Use --best_parameters /path/to/best_parameters_all_datasets.csv"
-    }
-
-    def datasetSource = inputTargets
-        ? Channel.fromPath(inputTargets, type: 'dir', checkIfExists: true)
-        : Channel.fromPath(params.input_pattern, type: 'dir', checkIfExists: true)
-
-    def inputSummary = inputTargets ? inputTargets.join(', ') : params.input_pattern.toString()
-    log.info "Workflow inputs: input=${inputSummary}; polarity=${selectedPolarity}; best_parameters=${bestParametersFile}; cpus=${requestedCpus}"
-
-    datasetSource
-        .ifEmpty { error "No input directories found. Set --input or adjust --input_pattern." }
-        .map { dir -> tuple(dir.getFileName().toString(), dir) }
-        .set { datasets_ch }
-
-    processing_script_inputs = datasets_ch
-        .map { dataset, dataset_dir ->
-            tuple(dataset, selectedPolarity, bestParametersFile)
+    if (bestParametersFile) {
+        best_parameters = datasets.map { dataset, polarity, dir ->
+            tuple(dataset, polarity, bestParametersFile)
         }
-
-    generated_scripts = GENERATE_PROCESSING_SCRIPT(processing_script_inputs, writeScript)
-
-    generated_scripts.scripts
-        .join(datasets_ch, by: 0)
-        .map { dataset, polarity, process_script, dataset_dir ->
-            tuple(dataset, polarity, process_script, dataset_dir, maxFiles)
-        }
-        .set { processing_inputs }
-
-    if (sampleInfoFile) {
-        processing_inputs
-            .map { dataset, polarity, process_script, dataset_dir, process_max_files ->
-                tuple(dataset, polarity, process_script, dataset_dir, process_max_files, sampleInfoFile)
-            }
-            .set { processing_inputs_with_sample_info }
-
-        processed_result = RUN_XCMS_PROCESSING_WITH_SAMPLE_INFO(processing_inputs_with_sample_info)
+        optimisation_reports = Channel.empty()
     } else {
-        processed_result = RUN_XCMS_PROCESSING(processing_inputs)
+        def optimiseScript = file("${projectDir}/scripts/optimise_xcms_params.R", checkIfExists: true)
+        def optimisationMaxFiles = normaliseInteger(params.optimisation_max_files, '--optimisation_max_files', 0)
+        optimisation = OPTIMISE_LCMS(datasets, optimiseScript, optimisationMaxFiles)
+        best_parameters = optimisation.best_parameters
+        optimisation_reports = optimisation.reports
     }
+
+    processing = PROCESS_LCMS(datasets, best_parameters, writeScript, maxFiles, sampleInfoFile, requestedCpus)
 
     publish:
-    processing_scripts = generated_scripts.scripts
-    processed = processed_result.processed_files
+    optimisation = optimisation_reports
+    processing_scripts = processing.scripts
+    processed = processing.processed
 }
 
 output {
+    optimisation {
+        path { entry -> "optimisation/${entry[0]}/${entry[1]}" }
+    }
+
     processing_scripts {
         path '.'
     }
