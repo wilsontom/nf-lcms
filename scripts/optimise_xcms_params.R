@@ -88,6 +88,7 @@ resolve_worker_count <- function(requested = NA_integer_) {
 
   env_candidates <- c(
     "NXF_TASK_CPUS",
+    "SLURM_CPUS_PER_TASK",
     "NSLOTS",
     "OMP_NUM_THREADS"
   )
@@ -123,22 +124,12 @@ list_mzml_files <- function(input_dir, max_files = 0L) {
 }
 
 select_optimisation_files <- function(files, max_files = 0L) {
-  qc_matches <- grepl("QC", basename(files), ignore.case = TRUE)
-
-  if (any(qc_matches)) {
-    selected_files <- files[qc_matches]
-    message(
-      "Using ", length(selected_files), " QC file(s) for parameter optimisation: ",
-      paste(basename(selected_files), collapse = ", ")
-    )
-  } else {
-    selected_files <- files
-    message("No QC-labelled files found; using all ", length(selected_files), " file(s) for parameter optimisation.")
-  }
+  selected_files <- files
+  message("Using all ", length(selected_files), " input file(s) for parameter optimisation.")
 
   if (max_files > 0L && length(selected_files) > max_files) {
     selected_files <- head(selected_files, max_files)
-    message("Limiting optimisation to the first ", length(selected_files), " selected file(s) because --max-files=", max_files, ".")
+    message("Limiting optimisation to the first ", length(selected_files), " input file(s) because --max-files=", max_files, ".")
   }
 
   selected_files
@@ -419,6 +410,19 @@ best_result_index <- function(results) {
   )[1L]
 }
 
+make_output_prefix <- function(dataset_name, polarity) {
+  prefix <- paste(dataset_name, polarity, sep = "_")
+  prefix <- gsub("[^[:alnum:]_.-]+", "_", prefix)
+  prefix <- gsub("_+", "_", prefix)
+  prefix <- gsub("^_|_$", "", prefix)
+
+  if (!nzchar(prefix)) {
+    stop("Failed to derive a valid output file prefix.", call. = FALSE)
+  }
+
+  prefix
+}
+
 evaluate_candidate <- function(
   stage_name,
   candidate_id,
@@ -536,9 +540,10 @@ evaluate_stage <- function(
   list(results = results, best = results[best_idx, , drop = FALSE])
 }
 
-optimise_dataset <- function(files, polarity, analysis_dir, workers) {
-  dir.create(analysis_dir, recursive = TRUE, showWarnings = FALSE)
+optimise_dataset <- function(files, polarity, outdir, dataset_name, workers) {
+  dir.create(outdir, recursive = TRUE, showWarnings = FALSE)
   sample_groups <- rep(1L, length(files))
+  output_prefix <- make_output_prefix(dataset_name, polarity)
 
   default_align <- make_align_params(data.frame(binSize = 0.6, response = 1, gapInit = 0.3, gapExtend = 2.4))
   default_group <- make_group_params(data.frame(bw = 5, minFraction = 0.8, binSize = 0.01), sample_groups)
@@ -553,7 +558,7 @@ optimise_dataset <- function(files, polarity, analysis_dir, workers) {
       )
     },
     files = files,
-    output_file = file.path(analysis_dir, "peak_detection_results.csv"),
+    output_file = file.path(outdir, paste0(output_prefix, "_peak_detection_results.csv")),
     peak_params = NULL,
     align_params = default_align,
     sample_groups = sample_groups,
@@ -571,7 +576,7 @@ optimise_dataset <- function(files, polarity, analysis_dir, workers) {
       )
     },
     files = files,
-    output_file = file.path(analysis_dir, "rt_alignment_results.csv"),
+    output_file = file.path(outdir, paste0(output_prefix, "_rt_alignment_results.csv")),
     peak_params = best_peak,
     align_params = NULL,
     sample_groups = sample_groups,
@@ -588,7 +593,7 @@ optimise_dataset <- function(files, polarity, analysis_dir, workers) {
       )
     },
     files = files,
-    output_file = file.path(analysis_dir, "peak_grouping_results.csv"),
+    output_file = file.path(outdir, paste0(output_prefix, "_peak_grouping_results.csv")),
     peak_params = best_peak,
     align_params = best_align,
     sample_groups = sample_groups,
@@ -619,7 +624,7 @@ optimise_dataset <- function(files, polarity, analysis_dir, workers) {
     stringsAsFactors = FALSE
   )
 
-  utils::write.csv(summary_row, file = file.path(analysis_dir, "best_parameters.csv"), row.names = FALSE)
+  utils::write.csv(summary_row, file = file.path(outdir, paste0(output_prefix, "_best_parameters.csv")), row.names = FALSE)
 
   list(
     summary = summary_row,
@@ -651,7 +656,7 @@ main <- function() {
   combined_summary <- list()
 
   for (input_dir in input_dirs) {
-    dataset_name <- basename(normalizePath(input_dir))
+    dataset_name <- basename(input_dir)
     message("Analysing dataset: ", dataset_name)
     raw_files <- list_mzml_files(input_dir)
     optimisation_files <- select_optimisation_files(raw_files, max_files = opts$max_files)
@@ -664,8 +669,13 @@ main <- function() {
         message("No ", polarity, " files available for dataset ", dataset_name, "; skipping.")
         next
       }
-      analysis_dir <- file.path(opts$outdir, dataset_name, polarity)
-      analysis <- optimise_dataset(polarity_files, polarity, analysis_dir, workers = opts$workers)
+      analysis <- optimise_dataset(
+        polarity_files,
+        polarity,
+        opts$outdir,
+        dataset_name,
+        workers = opts$workers
+      )
       combined_summary[[length(combined_summary) + 1L]] <- cbind(
         dataset = dataset_name,
         analysis$summary,
