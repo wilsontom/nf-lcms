@@ -92,7 +92,12 @@ workflow {
         def optimisationMaxFiles = normaliseInteger(params.optimisation_max_files, '--optimisation_max_files', 0)
         optimisation = OPTIMISE_LCMS(datasets, optimiseScript, optimisationMaxFiles)
         best_parameters = optimisation.best_parameters
-        optimisation_reports = optimisation.reports
+        optimisation_reports = optimisation.reports.flatMap { dataset, polarity, reports ->
+            reports.collect { report ->
+                def reportType = report.name.replaceFirst("^.*_${polarity}_", '')
+                tuple(report, "${dataset}_${polarity}_${reportType}")
+            }
+        }
     }
 
     processing = PROCESS_LCMS(datasets, best_parameters, writeScript, maxFiles, sampleInfoFile, requestedCpus)
@@ -105,14 +110,14 @@ workflow {
 
 output {
     optimisation {
-        path { entry -> "optimisation/${entry[0]}/${entry[1]}" }
+        path { entry -> entry[0] >> "01-optimisation/${entry[1]}" }
     }
 
     processing_scripts {
-        path '.'
+        path '02-processed'
     }
 
     processed {
-        path '.'
+        path '02-processed'
     }
 }

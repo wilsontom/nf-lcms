@@ -101,5 +101,7 @@ jobs:
           nextflow run main.nf -profile local -output-dir "$OUTPUT" \
             --polarity pos --optimisation_max_files 2 --max_files 2
 
-          test -s "$OUTPUT/optimisation/test-files/positive/best_parameters_all_datasets.csv"
-          test -s "$OUTPUT/test-files_positive_xcms_result.rds"
+          test -s "$OUTPUT/01-optimisation/test-files_positive_best_parameters_all_datasets.csv"
+          test -s "$OUTPUT/02-processed/test-files_positive_process_xcms.R"
+          test -s "$OUTPUT/02-processed/test-files_positive_xcms_result.rds"
+          test -z "$(find "$OUTPUT/01-optimisation" "$OUTPUT/02-processed" -mindepth 1 -type d -print -quit)"

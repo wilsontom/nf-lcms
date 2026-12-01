@@ -216,12 +216,12 @@ with an existing XCMS phenotype column, the original column is retained with a
 `attr(xcms_result, "sample_info")$data`.
 
 The default output directory is `nf-results`. Optimisation publishes its
-parameter table and diagnostics under `optimisation/<dataset>/<polarity>/`.
-The parameter table in each directory is `best_parameters_all_datasets.csv`
-and can be reused for that dataset and polarity.
+parameter tables and diagnostics directly in `01-optimisation/`. Each
+`<dataset>_<polarity>_best_parameters_all_datasets.csv` can be reused for that
+dataset and polarity.
 
 For each dataset and polarity, the workflow publishes the processing files
-at the top level of the output directory:
+directly in `02-processed/`:
 
 - `<dataset>_<polarity>_process_xcms.R`
 - `<dataset>_<polarity>_feature_values_into.csv`
