@@ -12,13 +12,14 @@ Usage:
   ./run_workflow.sh [launcher options] [nextflow options and workflow params]
 
 Launcher options:
-  --profile hpc|local|auto
-  --apptainer-image PATH
+  --profile hpc|apptainer|local|auto
+  --apptainer-image PATH_OR_URI
   --help
 
 Examples:
   ./run_workflow.sh --polarity pos
   ./run_workflow.sh --profile hpc --apptainer-image /path/to/sarcol-xcms_0.1.0.sif --polarity pos
+  ./run_workflow.sh --apptainer-image docker://ghcr.io/OWNER/IMAGE:TAG --polarity pos
 EOF
 }
 
@@ -32,7 +33,11 @@ while [[ $# -gt 0 ]]; do
       profile="${2:-}"
       shift 2
       ;;
-    --apptainer-image)
+    --apptainer-image|--apptainer_image)
+      if [[ -z "${2:-}" || "${2}" == -* ]]; then
+        echo "$1 requires a local SIF path or a registry URI." >&2
+        exit 1
+      fi
       apptainer_image="${2:-}"
       shift 2
       ;;
@@ -52,47 +57,46 @@ if ! command -v nextflow >/dev/null 2>&1; then
   exit 1
 fi
 
-if [[ -z "${apptainer_image}" && -f "${default_apptainer_image}" ]]; then
+if [[ -z "${apptainer_image}" && -f "${default_apptainer_image}" ]] && command -v apptainer >/dev/null 2>&1; then
   apptainer_image="${default_apptainer_image}"
 fi
 
 if [[ "${profile}" == "auto" ]]; then
-  if command -v sbatch >/dev/null 2>&1 && command -v apptainer >/dev/null 2>&1 && [[ -n "${apptainer_image}" ]]; then
+  if [[ -z "${apptainer_image}" ]]; then
+    profile="local"
+  elif command -v sbatch >/dev/null 2>&1; then
     profile="hpc"
   else
-    profile="local"
+    profile="apptainer"
   fi
 fi
 
-profile_args=()
-param_args=()
+launcher_args=(-profile "${profile}")
 
 case "${profile}" in
-  hpc)
-    if ! command -v sbatch >/dev/null 2>&1; then
+  hpc|apptainer)
+    if [[ "${profile}" == "hpc" ]] && ! command -v sbatch >/dev/null 2>&1; then
       echo "hpc profile selected but sbatch is not available." >&2
       exit 1
     fi
 
     if ! command -v apptainer >/dev/null 2>&1; then
-      echo "hpc profile selected but apptainer is not available." >&2
+      echo "${profile} profile selected but apptainer is not available." >&2
       exit 1
     fi
 
     if [[ -z "${apptainer_image}" ]]; then
-      echo "hpc profile requires --apptainer-image PATH or ${default_apptainer_image} to exist." >&2
+      echo "${profile} profile requires --apptainer-image PATH_OR_URI or ${default_apptainer_image} to exist." >&2
       exit 1
     fi
 
-    profile_args=(-profile hpc)
-    param_args=(--apptainer_image "${apptainer_image}")
+    launcher_args+=(--apptainer_image "${apptainer_image}")
     ;;
   local)
     if ! command -v Rscript >/dev/null 2>&1; then
       echo "local profile selected but Rscript is not available." >&2
       exit 1
     fi
-    profile_args=(-profile local)
     ;;
   *)
     echo "Unsupported profile: ${profile}" >&2
@@ -102,4 +106,4 @@ esac
 
 cd "${repo_root}"
 
-exec nextflow run main.nf "${profile_args[@]}" "${param_args[@]}" "${nextflow_args[@]}"
+exec nextflow run main.nf "${launcher_args[@]}" ${nextflow_args[@]+"${nextflow_args[@]}"}

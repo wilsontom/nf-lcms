@@ -19,7 +19,7 @@ Main components:
 - [testing/best_parameters_all_datasets.csv](./testing/best_parameters_all_datasets.csv): bundled example parameter table for the included `testing/test-files` dataset
 - [testing/run_smoke_test.sh](./testing/run_smoke_test.sh): smoke-test launcher for the bundled test assets
 - [nextflow.config](./nextflow.config): local and HPC profiles
-- [run_workflow.sh](./run_workflow.sh): launcher that prefers the HPC profile and falls back to local R
+- [run_workflow.sh](./run_workflow.sh): launcher that selects SLURM, local Apptainer, or local R
 
 ## Usage
 
@@ -80,19 +80,48 @@ Rscript process_test_files_positive.R --outdir=processed-test-files-positive --c
 ## Profiles
 
 - `local`: runs with the local executor and a local R installation.
+- `apptainer`: runs with the local executor inside an Apptainer image.
 - `hpc`: runs with the SLURM executor and Apptainer enabled.
+
+Both container profiles accept `--apptainer_image`, `--apptainer_cache_dir`,
+and `--apptainer_run_options`. With SLURM, use a cache directory accessible
+to the compute nodes.
 
 The `hpc` profile also accepts:
 
-- `--apptainer_image`
-- `--apptainer_cache_dir`
-- `--apptainer_run_options`
 - `--slurm_queue`
 - `--slurm_account`
 - `--slurm_cluster_options`
 - `--slurm_per_cpu_mem true`
 - `--cpus`
 - `--jobid`: optional SLURM job name
+
+### Images from GitHub Container Registry
+
+Pass a registry URI as the image. Use `docker://` for a Docker or OCI
+container image, or `oras://` for a SIF published directly as an OCI artifact.
+The image must contain R, XCMS, MSnbase, and BiocParallel.
+
+```bash
+./run_workflow.sh \
+  --apptainer-image docker://ghcr.io/OWNER/IMAGE:TAG \
+  --polarity pos
+```
+
+The launcher uses SLURM when `sbatch` is available and otherwise runs
+Apptainer locally. You can also pass the URI through `APPTAINER_IMAGE` when
+using the launcher, or pass it directly to Nextflow:
+
+```bash
+nextflow run main.nf -profile hpc \
+  --apptainer_image oras://ghcr.io/OWNER/IMAGE:TAG \
+  --polarity pos
+```
+
+Use `-profile apptainer` to run the same image on a Linux machine without
+SLURM. For a private image, log in on the machine launching Nextflow with
+`apptainer registry login --username YOUR_GITHUB_USER docker://ghcr.io`
+and enter a token with access to the package when prompted.
 
 ## Nextflow
 
