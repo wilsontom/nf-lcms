@@ -84,10 +84,19 @@ jobs:
         with:
           r-version: "4.3.3"
 
+      - name: Install NetCDF system dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libnetcdf-dev
+
       - name: Restore R dependencies
         uses: r-lib/actions/setup-renv@v2
         with:
           cache-version: 1
+
+      - name: Expose the restored R library to Nextflow tasks
+        run: |
+          Rscript -e 'cat("R_LIBS=", .libPaths()[1L], "\n", sep = "")' >> "$GITHUB_ENV"
 
       - name: Run bundled smoke test
         env:
